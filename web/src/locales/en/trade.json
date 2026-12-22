@@ -65,6 +65,7 @@
     "atMarket": "{{side}} {{venue}} · at market"
   },
   "symbol": {
+    "noCrossMargin": "Cross margin unavailable",
     "loadingVenues": "Loading venues…",
     "pickCoin": "Pick a coin to see its venues",
     "other": "Other",

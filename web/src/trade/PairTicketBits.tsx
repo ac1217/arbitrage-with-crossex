@@ -917,8 +917,10 @@ export function VenueSelect({
           key: r.symbol,
           icon: <VenueIcon venue={r.exchange} size={16} />,
           name: `${prettyVenue(r.exchange)}${r.quote !== 'USDT' ? ` · ${r.quote}` : ''}`,
-          value: r.exchange === otherVenue ? t(long ? 'pairTicket.bits.shortVenue' : 'pairTicket.bits.longVenue') : undefined,
-          disabled: r.exchange === otherVenue,
+          value: r.crossSupported === false
+            ? t('trade.symbol.noCrossMargin')
+            : r.exchange === otherVenue ? t(long ? 'pairTicket.bits.shortVenue' : 'pairTicket.bits.longVenue') : undefined,
+          disabled: r.crossSupported === false || r.exchange === otherVenue,
         }))}
       />
     </div>

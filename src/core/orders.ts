@@ -2,7 +2,7 @@
 import { CrossexLeverageRequest } from 'gate-api';
 import type { CrossExApi } from 'gate-api';
 import { positionLimitOf, type PositionLimit } from './positionLimit';
-import { coarsestLot, formatCrossPrice, roundToStep } from './numbers';
+import { coarsestLot, formatCrossPrice, normalizeSymbol, roundToStep } from './numbers';
 
 export type Side = 'BUY' | 'SELL';
 
@@ -20,7 +20,7 @@ export function heldQty(
   symbol: string,
 ): number {
   return positions
-    .filter((p) => (p.symbol ?? '').toUpperCase() === symbol)
+    .filter((p) => normalizeSymbol(p.symbol ?? '') === symbol)
     .reduce((sum, p) => {
       const size = Math.abs(Number(p.positionQty ?? 0)) || 0;
       return sum + (direction(p.positionSide, p.positionQty ?? 0) === 'LONG' ? size : -size);

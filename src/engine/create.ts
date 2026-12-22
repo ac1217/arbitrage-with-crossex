@@ -10,7 +10,8 @@
 import type { Symbol as RuleSymbol } from 'gate-api';
 import type { Clients } from '../core/clients';
 import { CoreError } from '../core/errors';
-import { formatRestPrice, parseSymbol } from '../core/numbers';
+import { canOpenCross } from '../core/openCheck';
+import { formatRestPrice, normalizeSymbol, parseSymbol } from '../core/numbers';
 import { preflightMargin, type PreflightDeps } from '../core/preflight';
 import { fx, fxFloorToStep, fxStr } from './fx';
 import type { LegSpec, PairRow, Side } from './types';
@@ -127,18 +128,18 @@ export async function resolveDeal(
   const timeoutSec = req.execution === 'maker' ? timeoutOf(req) : null;
   const repegBehindBp = repegOf(req);
 
-  const symbols = [req.a.symbol.toUpperCase(), ...(req.b ? [req.b.symbol.toUpperCase()] : [])];
+  const symbols = [normalizeSymbol(req.a.symbol), ...(req.b ? [normalizeSymbol(req.b.symbol)] : [])];
   const { body: ruleList } = await clients.crossEx.listCrossexRuleSymbols({ symbols: symbols.join(',') });
   const rules = new Map((ruleList ?? []).map((r) => [r.symbol, r]));
-  const ruleFor = (symbol: string): RuleSymbol => {
+  const ruleFor = (symbol: string, reduceOnly = false): RuleSymbol => {
     const rule = rules.get(symbol);
     if (!rule) throw new CoreError(`${symbol} is not on CrossEx`);
-    if (rule.state !== 'live') throw new CoreError(`${symbol} can't be traded right now`);
+    if (rule.state !== 'live' || (!reduceOnly && !canOpenCross(rule))) throw new CoreError(`${symbol} can't be traded right now`);
     if (rule.businessType !== 'FUTURE') throw new CoreError(`${symbol} is not a perp`);
     return rule;
   };
-  const aRule = ruleFor(symbols[0]);
-  const bRule = req.b ? ruleFor(symbols[1]) : null;
+  const aRule = ruleFor(symbols[0], req.a.reduceOnly);
+  const bRule = req.b ? ruleFor(symbols[1], req.b.reduceOnly) : null;
 
   if (bRule) {
     const isCloseAndReopen = req.a.reduceOnly === true && req.b!.reduceOnly !== true && req.a.side !== req.b!.side;
@@ -280,7 +281,7 @@ export async function resolveDeal(
     const { body: positions } = await clients.crossEx.listCrossexPositions();
     const check = (leg: DealLegRequest, contract: string): void => {
       if (!leg.reduceOnly) return;
-      const pos = (positions ?? []).find((p) => (p.symbol ?? '').toUpperCase() === contract);
+      const pos = (positions ?? []).find((p) => normalizeSymbol(p.symbol ?? '') === contract);
       let posFx: ReturnType<typeof fx>;
       try {
         posFx = fx(String(pos?.positionQty ?? '0'));

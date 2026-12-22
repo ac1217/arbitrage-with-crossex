@@ -190,21 +190,7 @@ export function sigFigsDirectional(n: number, sig: number, dir: 'down' | 'up'): 
   return m / p;
 }
 
-/** Parse `{EXCHANGE}_{BUSINESS}_{BASE}_{QUOTE}` into parts. */
-export function parseSymbol(symbol: string): {
-  exchange: string;
-  business: string;
-  base: string;
-  quote: string;
-  pair: string; // BASE_QUOTE
-} {
-  const parts = symbol.split('_');
-  const exchange = parts[0] ?? '';
-  const business = parts[1] ?? '';
-  const quote = parts[parts.length - 1] ?? '';
-  const base = parts.slice(2, -1).join('_');
-  return { exchange, business, base, quote, pair: `${base}_${quote}` };
-}
+export { isXyzSymbol, normalizeSymbol, parseBookSymbol, parseSymbol } from '../../web/src/lib/crossExSymbol';
 
 const EXCLUDED_QUOTE_TWINS: Record<string, string> = {
   BINANCE: 'USDC',

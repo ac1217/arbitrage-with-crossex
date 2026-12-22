@@ -11,7 +11,7 @@
 import type { Symbol as RuleSymbol } from 'gate-api';
 import type { Clients } from './clients';
 import { symbolBook, touchOf } from './estimate/books';
-import { DEFAULT_STEP, formatLimitPrice, formatRestPrice, parseSymbol, roundToStep } from './numbers';
+import { DEFAULT_STEP, formatLimitPrice, formatRestPrice, normalizeSymbol, parseSymbol, roundToStep } from './numbers';
 import {
   direction,
   getPositionLimits,
@@ -21,7 +21,7 @@ import {
   resolveQty,
   type Side,
 } from './orders';
-import { noPriceText, type OpenLeg, openRefusal, shrinksHeld } from './openCheck';
+import { canOpenCross, noPriceText, type OpenLeg, openRefusal, shrinksHeld } from './openCheck';
 import { breaksLimit, LIMIT_NOTE, type PositionLimit } from './positionLimit';
 
 // ---------------------------------------------------------------------------
@@ -217,7 +217,7 @@ export async function resolveActions(
   const { crossEx } = clients;
 
   // ---- batched reads ----
-  const symbols = [...new Set(actions.map((a) => a.symbol.toUpperCase()))];
+  const symbols = [...new Set(actions.map((a) => normalizeSymbol(a.symbol)))];
   const { body: ruleList } = symbols.length
     ? await crossEx.listCrossexRuleSymbols({ symbols: symbols.join(',') })
     : { body: [] as RuleSymbol[] };
@@ -227,7 +227,7 @@ export async function resolveActions(
   const positions = needsPositions ? ((await crossEx.listCrossexPositions()).body ?? []) : [];
 
   const levSymbols = [
-    ...new Set(actions.filter((a) => 'leverage' in a && a.leverage).map((a) => a.symbol.toUpperCase())),
+    ...new Set(actions.filter((a) => 'leverage' in a && a.leverage).map((a) => normalizeSymbol(a.symbol))),
   ];
   const limits = levSymbols.length ? await getPositionLimits(crossEx, levSymbols) : new Map<string, PositionLimit | null>();
 
@@ -242,14 +242,14 @@ export async function resolveActions(
     const input = actions[index];
     const violations: Violation[] = [];
     const warnings: string[] = [];
-    const symbol = input.symbol.toUpperCase();
+    const symbol = normalizeSymbol(input.symbol);
     const rule = rules.get(symbol);
 
     // ---- symbol/rule validation (all kinds) ----
     if (!rule) {
       violations.push({ code: 'symbol-not-found', message: `${symbol} is not on CrossEx` });
     } else {
-      if (rule.state !== 'live') {
+      if (rule.state !== 'live' || (input.kind !== 'close-position' && !input.reduceOnly && !canOpenCross(rule))) {
         violations.push({ code: 'symbol-not-live', message: `${symbol} can't be traded right now` });
       }
       if (rule.businessType !== 'FUTURE') {
@@ -517,7 +517,7 @@ async function resolveClose(
     violations.push({ code: 'slippage-invalid', message: `Max slippage ${input.slippagePct}% must be in (0, 10]` });
   }
 
-  const pos = positions.find((p) => (p.symbol ?? '').toUpperCase() === symbol && Number(p.positionQty ?? 0) !== 0);
+  const pos = positions.find((p) => normalizeSymbol(p.symbol ?? '') === symbol && Number(p.positionQty ?? 0) !== 0);
   let side: Side = 'SELL';
   let qty = '';
   let price: string | undefined;

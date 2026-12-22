@@ -1,4 +1,5 @@
 import type { CrossexTrade } from 'gate-api';
+import { canOpenCross } from '../core/openCheck';
 import { CoreError } from '../core/errors';
 import { type NormalizedBook, touchOf } from '../core/estimate/books';
 import { bookMaxOf, legsTwapDefaultOf, makerLegOf, priceImpactOf, qtyText, type TwapLegBook, twapRuleOf, type TwapRuleRow } from '../core/preview';
@@ -108,6 +109,7 @@ export async function twapPlanFor(deps: AppDeps, legs: OrderLeg[], totalQty: str
   const twapRules = legs.map((leg) => {
     const row = rules.value.find((rule) => rule.symbol === leg.symbol);
     if (!row) throw new CoreError(`No venue rule for ${leg.symbol}, so the TWAP is not planned.`);
+    if (leg.opens && !canOpenCross(row)) throw new CoreError(`${leg.symbol} can't be opened on cross margin`);
     return twapRuleOf(row as TwapRuleRow, leg.symbol);
   });
   const lead = legs[0];

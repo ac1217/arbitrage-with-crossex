@@ -5,7 +5,7 @@
  * tell the UI exactly how much to trust the number.
  */
 import type { FillEstimate } from '../actions';
-import { parseSymbol } from '../numbers';
+import { normalizeSymbol, parseSymbol } from '../numbers';
 import type { Side } from '../orders';
 import { type NormalizedBook, symbolBook } from './books';
 import type { MakerLegInput } from './makerLeg';
@@ -82,7 +82,7 @@ interface EstimateFillArgs {
  * 3. null.
  */
 export async function estimateFill(deps: EstimateFillDeps, args: EstimateFillArgs): Promise<FillEstimate | null> {
-  const symbol = args.symbol.toUpperCase();
+  const symbol = normalizeSymbol(args.symbol);
   const { exchange } = parseSymbol(symbol);
   const qty = Number(args.qty);
   if (!Number.isFinite(qty) || qty <= 0) return null;

@@ -8,7 +8,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { VenueFeeRow } from '../../core/estimate/fees';
 import { CoreError, type ErrorCategory } from '../../core/errors';
-import { formatRestPrice, parseSymbol } from '../../core/numbers';
+import { formatRestPrice, normalizeSymbol, parseSymbol } from '../../core/numbers';
 import { noPriceError, openRefusal, refusalError, shrinksHeld } from '../../core/openCheck';
 import { setLeverage } from '../../core/orders';
 import { LIMIT_NOTE } from '../../core/positionLimit';
@@ -116,7 +116,7 @@ export async function createDeal(deps: AppDeps, raw: DealBody): Promise<DealOutc
     ).value ?? [];
   const refPriceA =
     body.execution === 'taker' && body.a?.symbol
-      ? await deps.engine!.venue.refPrice(body.a.symbol.toUpperCase()).catch(() => null)
+      ? await deps.engine!.venue.refPrice(normalizeSymbol(body.a.symbol)).catch(() => null)
       : null;
   const restores = restoresLeg(deps, raw.id);
   const getReferencePrice = async (symbol: string) => Number(await deps.engine!.venue.refPrice(symbol));

@@ -1,4 +1,4 @@
-import { floorDecimalString, parseSymbol } from '../../core/numbers';
+import { floorDecimalString, parseBookSymbol } from '../../core/numbers';
 import type { Clients } from '../../core/clients';
 import { fetchDeepBook, touchOf, type NormalizedBook } from '../../core/estimate/books';
 import type { BorosCloseCharge, BorosCloseCostInput } from '../../core/rebalance/delever';
@@ -109,7 +109,7 @@ export function convertCapOf(account: AccountRead, from: Pool, to: Pool): number
 
 export async function bookOf(deps: Pick<RunnerDeps, 'book'>, symbol: string): Promise<NormalizedBook | null> {
   if (deps.book) return deps.book(symbol);
-  const { exchange, base, quote } = parseSymbol(symbol);
+  const { exchange, base, quote } = parseBookSymbol(symbol);
   return fetchDeepBook(exchange, base, quote);
 }
 

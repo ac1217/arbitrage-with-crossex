@@ -5,7 +5,7 @@
  * `estimateFill` down its fallback chain.
  */
 import axios from 'axios';
-import { parseSymbol } from '../numbers';
+import { parseBookSymbol } from '../numbers';
 
 export interface NormalizedBook {
   /** [price, baseQty], sorted best-first: bids desc, asks asc. */
@@ -467,6 +467,6 @@ export async function fetchVenueBook(
 }
 
 export const symbolBook = (symbol: string): Promise<NormalizedBook | null> => {
-  const { exchange, base, quote } = parseSymbol(symbol);
+  const { exchange, base, quote } = parseBookSymbol(symbol);
   return fetchVenueBook(exchange, base, quote);
 };
