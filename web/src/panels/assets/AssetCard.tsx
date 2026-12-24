@@ -136,6 +136,7 @@ import {
   sizeIn,
   unhedgedPartOf,
   hedgeSliceOf,
+  type DisplayAssetGroup,
 } from './assetModel';
 import { DUST_USD, sameSize } from './grouping';
 import { daysLeftText, openPairKey, pairKey } from './pairs';
@@ -178,7 +179,7 @@ import { localizeServerText } from '../../i18n/serverMessages';
 import { ArrowDown, ArrowLeft, ArrowRight, ChartColumnDecreasing, Check, ChevronDown, MoreHorizontal, RotateCw, Share, X } from 'lucide-react';
 
 interface Props {
-  group: AssetGroup;
+  group: DisplayAssetGroup;
   derived: AssetDerived;
   /** THIS asset's window start (0 = all time) — per asset, not app-wide. */
   sinceSec: number;
@@ -203,6 +204,7 @@ interface Props {
    * liquidates it, 'unknown' = Gate sent no margin figures, null = not loaded
    * or this coin has no priced leg in the connected account. */
   liquidation?: LiquidationLine | StaleLeg | 'far' | 'unknown' | null;
+  xauLiquidation?: Props['liquidation'];
   borosMargin?: readonly AssetBorosMargin[] | null;
 }
 
@@ -3572,8 +3574,8 @@ function PerpOnlyPairCard({
   /** Opens the close form on one Boros leg. */
   onCloseBoros: (leg: PendingLeg) => void;
   /** Opens the close form on this unit's two perp slices — the other way
-   * out of a hedge with no rate side: stop farming it. */
-  onClosePerps: () => void;
+   * out of a hedge with no rate side. Display-only groups have no pair ticket. */
+  onClosePerps: (() => void) | null;
   /** Arms the Boros ticket for the named side(s) at this size; null when
    * there is no trade flow to arm (a provider-less render). */
   onOpenBoros: ((sides: { long: boolean; short: boolean }) => void) | null;
@@ -3878,14 +3880,16 @@ function PerpOnlyPairCard({
           </div>
           {/* The two ways out: finish the hedge, or stop farming it. */}
           <div className="mt-3 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              className={`${pill} hover:!border-guava/50 hover:!text-guava`}
-              title={t('assetCard.perpOnly.closePerpsTitle', { size: sizeText(pair.size) })}
-              onClick={onClosePerps}
-            >
-              {t('assetCard.actions.closePerps')}
-            </button>
+            {onClosePerps && (
+              <button
+                type="button"
+                className={`${pill} hover:!border-guava/50 hover:!text-guava`}
+                title={t('assetCard.perpOnly.closePerpsTitle', { size: sizeText(pair.size) })}
+                onClick={onClosePerps}
+              >
+                {t('assetCard.actions.closePerps')}
+              </button>
+            )}
             {/* A held single keeps the unit on singles (rule 5), but a pair
                 ticket routes to a trading spread, so each missing single
                 opens on its own Open leg button. */}
@@ -5761,10 +5765,12 @@ export function AssetCard({
   onLegSince,
   onWindow,
   liquidation = null,
+  xauLiquidation = null,
   borosMargin = null,
 }: Props) {
   useTranslation();
   const { totals, gaps, venues } = derived;
+  const displayBase = group.goldSources ? 'XAU' : group.base;
   const flow = useTradeFlowOptional();
   /**
    * Arm the order ticket with exactly what a gap asks for — one leg, one
@@ -6396,10 +6402,10 @@ export function AssetCard({
         {/* The mark matches the ticker's height: a 32px mark beside 18px text
             outweighed the name it labels. */}
         <span className="flex items-center gap-2">
-          <TokenIcon symbol={group.base} size={20} />
-          <span className="text-[18px] font-bold leading-none text-ink-50">{group.base}</span>
+          <TokenIcon symbol={displayBase} size={20} />
+          <span className="text-[18px] font-bold leading-none text-ink-50">{displayBase}</span>
         </span>
-        {group.priceUsd > 0 && (
+        {!group.goldSources && group.priceUsd > 0 && (
           <span className="num text-[12px] text-ink-300">{fmtUsd(group.priceUsd)}</span>
         )}
         {hasLegs &&
@@ -6432,18 +6438,36 @@ export function AssetCard({
               {t('assetCard.head.noCancel')}
             </Chip>
           ))}
-        {hasLegs && liquidation && <LiquidationChip line={liquidation} base={group.base} />}
+        {hasLegs && !group.goldSources && liquidation && <LiquidationChip line={liquidation} base={group.base} />}
         {hasLegs && <AddMarginChip legs={group.borosOpen} />}
         <span className="ml-auto" />
         {windowPending && <span className="text-xs text-ink-600">{t('assetCard.head.updatingWindow')}</span>}
         <SinceChip base={group.base} storedSec={storedSinceSec} defaultSec={defaultSinceSec} onChange={onChangeSince} />
       </div>
 
+      {group.goldSources && (
+        <div className="mb-3 flex flex-wrap gap-x-6 gap-y-2 text-xs text-ink-300">
+          {group.goldSources.map((source) => {
+            const line = source.base === 'XAU' ? xauLiquidation : liquidation;
+            return (
+              <div key={source.base} className="flex flex-wrap items-center gap-2">
+                {source.perpOpen.map((leg) => (
+                  <span key={leg.symbol} title={leg.symbol}>
+                    {source.base} · {prettyVenue(leg.venue)} {sideWord(leg.side)} · {leg.markPrice > 0 ? fmtUsd(leg.markPrice) : '—'}
+                  </span>
+                ))}
+                {line && <LiquidationChip line={line} base={source.base} />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {!group.supported && (
         <div className="mb-3 flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-400">
           <span className="font-semibold">
-            {t('assetCard.head.isBefore', { base: group.base })}{' '}
-            <HoverCard icon={false} label={t('assetCard.head.notSupported')}>{t('assetCard.head.supports', { coins: listCoins(supportedCoins), base: group.base })}</HoverCard>
+            {t('assetCard.head.isBefore', { base: displayBase })}{' '}
+            <HoverCard icon={false} label={t('assetCard.head.notSupported')}>{t('assetCard.head.supports', { coins: listCoins(supportedCoins), base: displayBase })}</HoverCard>
           </span>
         </div>
       )}
@@ -6809,7 +6833,7 @@ export function AssetCard({
                   wrongSideLegs={wrongSideLegs}
                   onOpenBoros={flow ? (sides) => openBorosFor(p, sides) : null}
                   onCloseBoros={closeBorosRow}
-                  onClosePerps={() => setClosePerpOnly(p)}
+                  onClosePerps={group.goldSources ? null : () => setClosePerpOnly(p)}
                 />
               ),
             )}

@@ -6,7 +6,8 @@ import { baseHandlers } from '../../test/fixtures';
 import { server } from '../../test/server';
 import { renderWithClient } from '../../test/utils';
 import { AssetCard } from './AssetCard';
-import { deriveAsset } from './assetModel';
+import { deriveAsset, mergeGold, type DisplayAssetGroup } from './assetModel';
+import type { LiquidationLine } from '../../lib/liquidation';
 
 const NOW = Date.UTC(2026, 8, 21, 12) / 1000;
 const SINCE = Date.UTC(2026, 5, 23, 12) / 1000;
@@ -41,11 +42,16 @@ const eth: AssetGroup = {
   borosHistory: [],
 };
 
-function renderCard(liquidation: { base: string; venue: string; sinceMs: number }) {
+function renderCard(
+  liquidation: LiquidationLine | { base: string; venue: string; sinceMs: number },
+  group: DisplayAssetGroup = eth,
+  xauLiquidation?: LiquidationLine,
+) {
   return renderWithClient(
     <AssetCard
-      group={eth}
-      derived={deriveAsset(eth, {}, SINCE, NOW, undefined)}
+      group={group}
+      xauLiquidation={xauLiquidation}
+      derived={deriveAsset(group, {}, SINCE, NOW, undefined)}
       sinceSec={SINCE}
       windowPending={false}
       storedSinceSec={undefined}
@@ -60,8 +66,28 @@ function renderCard(liquidation: { base: string; venue: string; sinceMs: number 
   );
 }
 
-describe('the asset card when Gate stops sending a mark', () => {
+describe('asset card liquidation scenarios', () => {
   beforeEach(() => server.use(...baseHandlers()));
+
+  it('keeps both gold tickers, venue marks and independent liquidation lines on one card', () => {
+    const [combined] = mergeGold([
+      { ...eth, base: 'XAU', supported: false, perpOpen: [{ ...eth.perpOpen[0], symbol: 'GATE_FUTURE_XAU_USDT', markPrice: 3650.25 }] },
+      { ...eth, base: 'GOLD', supported: false, perpOpen: [{ ...eth.perpOpen[0], symbol: 'HYPERLIQUID_FUTURE_xyz:GOLD_USDC',
+        venue: 'HYPERLIQUID', side: 'SHORT', markPrice: 3648.5 }] },
+    ]);
+    renderCard({ base: 'GOLD', venue: 'HYPERLIQUID', side: 'short', price: 5472.75, move: 0.50 }, combined,
+      { base: 'XAU', venue: 'GATE', side: 'long', price: 912.56, move: -0.75 });
+    expect(screen.getByText('XAU')).toBeInTheDocument();
+    expect(screen.getByText('XAU:')).toBeInTheDocument();
+    expect(screen.queryByText('GOLD / XAU')).not.toBeInTheDocument();
+    const xau = screen.getByTitle('GATE_FUTURE_XAU_USDT');
+    const gold = screen.getByTitle('HYPERLIQUID_FUTURE_xyz:GOLD_USDC');
+    expect(xau).toHaveTextContent('3,650.25');
+    expect(gold).toHaveTextContent('GOLD · Hyperliquid');
+    expect(gold).toHaveTextContent('3,648.50');
+    expect(xau.parentElement).toHaveTextContent('912.56');
+    expect(gold.parentElement).toHaveTextContent('5,473');
+  });
 
   it('says there is no estimate, and names the venue and the time on hover', async () => {
     renderCard({ base: 'ETH', venue: 'Hyperliquid', sinceMs: STALE_AT });

@@ -14,6 +14,7 @@ import {
   pairTimelineAxis,
   timelineBar,
   deriveAsset,
+  mergeGold,
   keptSlice,
   pairBorosCloseLegs,
   pairLockedSpread,
@@ -74,6 +75,51 @@ const group = (over: Partial<AssetGroup>): AssetGroup => ({
   borosOpen: [],
   borosHistory: [],
   ...over,
+});
+
+describe('cross-venue gold display', () => {
+  const xau = group({
+    base: 'XAU', supported: false, priceUsd: 3663, fundingApr7d: { GATE: 0.01 },
+    perpOpen: [perp({ symbol: 'GATE_FUTURE_XAU_USDT', venue: 'GATE', qty: 5, markPrice: 3663,
+      notionalUsd: 18315, imUsd: 800, fundingUsd: 6, feesUsd: 2, upnlUsd: 300 })],
+    perpClosed: [{ symbol: 'GATE_FUTURE_XAU_USDT', venue: 'GATE', closedPnlUsd: 20, feesUsd: 1,
+      fundingUsd: 3, count: 1, lastClosedAt: NOW - DAY, rows: [] }],
+  });
+  const gold = group({
+    base: 'GOLD', supported: false, priceUsd: 3658, earliestSec: NOW - DAY, fundingApr7d: { HYPERLIQUID: 0.04 },
+    perpOpen: [perp({ symbol: 'HYPERLIQUID_FUTURE_xyz:GOLD_USDC', side: 'SHORT', qty: 5,
+      markPrice: 3658, notionalUsd: 18290, imUsd: 950, fundingUsd: 10, feesUsd: 4, upnlUsd: -275 })],
+  });
+
+  it('pairs equal ounces, retains native symbols and counts each leg and its history once', () => {
+    const other = group({ base: 'PAXG' });
+    const assets = mergeGold([xau, other, gold]);
+    expect(assets.map((a) => a.base)).toEqual(['GOLD', 'PAXG']);
+    expect(assets[0].earliestSec).toBe(xau.earliestSec);
+    const d = deriveAsset(assets[0], {}, 0, NOW);
+    expect(d.perfect).toBe(true);
+    expect(d.perpOnly).toHaveLength(1);
+    expect(perpOnlyCloseLegs(d.perpOnly[0]).map((p) => [p.symbol, p.qty])).toEqual([
+      ['GATE_FUTURE_XAU_USDT', 5], ['HYPERLIQUID_FUTURE_xyz:GOLD_USDC', 5],
+    ]);
+    expect(d.totals.perpFundingAllUsd).toBe(19);
+    expect(d.totals.capitalUsd).toBe(1750);
+    expect(d.totals.pnlUsd).toBeCloseTo(deriveAsset(xau, {}, 0, NOW).totals.pnlUsd + deriveAsset(gold, {}, 0, NOW).totals.pnlUsd);
+    expect(d.unlockedEstimate?.floatingCarryPerYearUsd).toBeCloseTo(18290 * 0.04 - 18315 * 0.01);
+    expect(deriveAsset(assets[0], { [perpKey(xau.perpOpen[0].symbol)]: 'all' }, 0, NOW).perfect).toBe(false);
+  });
+
+  it('keeps imbalances and same-direction risk visible', () => {
+    for (const change of [{ qty: 4.95 }, { side: 'LONG' as const }]) {
+      const [asset] = mergeGold([{ ...gold, perpOpen: [{ ...gold.perpOpen[0], ...change }] }, xau]);
+      expect(deriveAsset(asset, {}, 0, NOW).perfect).toBe(false);
+    }
+  });
+
+  it('leaves a lone contract and same-venue collisions alone', () => {
+    expect(mergeGold([xau])).toEqual([xau]);
+    expect(mergeGold([xau, { ...gold, perpOpen: [{ ...gold.perpOpen[0], venue: 'GATE' }] }])).toHaveLength(2);
+  });
 });
 
 describe('hedge status', () => {

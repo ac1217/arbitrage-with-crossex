@@ -181,6 +181,35 @@ afterEach(() => {
   localStorage.clear();
 });
 
+it('shows one gold hedge for separate XAU and GOLD feeds, including a saved XAU window', async () => {
+  stored[BOOK] = { ...empty(), sinceByAsset: { XAU: JUNE + 1 } };
+  const requests: string[] = [];
+  server.use(http.get('/api/asset-view/:address', ({ request }) => {
+    const url = new URL(request.url);
+    requests.push(url.search);
+    const view = viewOf(0);
+    const leg = { qty: 5, entryPrice: 3600, leverage: 5, upnlUsd: 0, fundingUsd: 0, feesUsd: 0, imUsd: 1000, openedAt: JUNE };
+    const common = { ...view.assets[0], supported: false, borosOpen: [] };
+    const mark = url.searchParams.has('since') ? 3650.25 : 3660;
+    view.assets = [
+      { ...common, base: 'XAU', priceUsd: mark, perpOpen: [{ ...leg, side: 'LONG', symbol: 'GATE_FUTURE_XAU_USDT',
+        venue: 'GATE', markPrice: mark, notionalUsd: 5 * mark }] },
+      { ...common, base: 'GOLD', priceUsd: 3658, perpOpen: [{ ...leg, side: 'SHORT', symbol: 'HYPERLIQUID_FUTURE_xyz:GOLD_USDC',
+        venue: 'HYPERLIQUID', markPrice: 3658, notionalUsd: 18290 }] },
+    ];
+    return HttpResponse.json(env(view));
+  }));
+  renderHome();
+  await screen.findByText('XAU');
+  await waitFor(() => expect(screen.getByTitle('GATE_FUTURE_XAU_USDT')).toHaveTextContent('3,650.25'));
+  expect(requests).toContain(`?since=${JUNE + 1}`);
+  expect(screen.getAllByText('XAU')).toHaveLength(1);
+  expect(screen.getByText('Perps hedged')).toBeInTheDocument();
+  expect(screen.queryByText('Perps don’t cancel')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Close perps' })).not.toBeInTheDocument();
+  expect(patches()).toEqual([]);
+});
+
 describe('a 1.7.7 whole-leg exclusion becomes a size', () => {
   const rungs = [50, 5_000, 100_000, 1_000_000, 6_000_000];
 

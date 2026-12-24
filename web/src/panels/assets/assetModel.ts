@@ -961,8 +961,35 @@ export const excludedNetsOf = (borosOpen: AssetBorosOpen[], exclusions: Exclusio
     })
     .sort((a, b) => a.maturity - b.maturity || a.marketId - b.marketId);
 
+// Display only. The ledger, exclusions, order symbols and liquidation scenarios
+// stay keyed by the original contracts.
+export type DisplayAssetGroup = AssetGroup & { goldSources?: [AssetGroup, AssetGroup] };
+
+export function mergeGold(assets: AssetGroup[]): DisplayAssetGroup[] {
+  const xau = assets.find((a) => a.base === 'XAU');
+  const gold = assets.find((a) => a.base === 'GOLD');
+  if (!xau || !gold || !xau.perpOpen.length || !gold.perpOpen.length) return assets;
+  // Funding and pair allocations use venue keys. Never pool two native
+  // contracts at the same venue or mix different Boros markets.
+  if (xau.perpOpen.some((l) => gold.perpOpen.some((r) => r.venue === l.venue))
+    || [xau, gold].some((a) => a.supported || a.borosOpen.length || a.borosHistory.length)) return assets;
+
+  const starts = [xau.earliestSec, gold.earliestSec].filter((s): s is number => s !== null);
+  const combined: DisplayAssetGroup = {
+    ...gold,
+    goldSources: [xau, gold],
+    priceUsd: gold.priceUsd > 0 ? gold.priceUsd : xau.priceUsd,
+    earliestSec: starts.length ? Math.min(...starts) : null,
+    fundingApr7d: { ...xau.fundingApr7d, ...gold.fundingApr7d },
+    perpOpen: [...xau.perpOpen, ...gold.perpOpen],
+    perpClosed: [...xau.perpClosed, ...gold.perpClosed],
+  };
+  const first = assets.find((a) => a === xau || a === gold);
+  return assets.flatMap((a) => a === first ? [combined] : a === xau || a === gold ? [] : [a]);
+}
+
 export function deriveAsset(
-  group: AssetGroup,
+  group: DisplayAssetGroup,
   exclusions: Exclusions,
   sinceSec: number,
   nowSec: number,
@@ -975,7 +1002,14 @@ export function deriveAsset(
    * rebate rides on each history row's `rebateUsd`. Null = none. */
   rebate?: Rebate | null,
 ): AssetDerived {
-  const unit = sizeUnitForBase(group.base);
+  // Gold legs hedge ounces, even when venue marks differ. Value funding at
+  // each leg's own notional, never at the other venue's mark.
+  const unit = group.goldSources ? 'base' : sizeUnitForBase(group.base);
+  const priceFor = (venue: string) => {
+    if (unit === 'usd') return 1;
+    const leg = group.goldSources && group.perpOpen.find((l) => l.venue === venue);
+    return leg && leg.qty > 0 ? leg.notionalUsd / leg.qty : group.priceUsd;
+  };
   /** Taker rate for a perp symbol from the account's schedule, or null. */
   const takerOf = (symbol: string): number | null => {
     const sym = symbol.toUpperCase();
@@ -1285,11 +1319,10 @@ export function deriveAsset(
         (l.side === 'SHORT' ? 1 : -1) * slice.entry * l.notionalUsd * keep -
         rebatedSettleApr(l.settleFeeApr ?? 0, rebate, l.marketId) * l.notionalUsd * keep;
     }
-    const px = unit === 'base' ? group.priceUsd : 1;
     const venues: UnlockedEstimate['venues'] = [];
     let floatingCarry = 0;
     for (const v of byVenue.values()) {
-      const gapUsd = (v.gap + (droppedGap.get(v.venue) ?? 0)) * px;
+      const gapUsd = (v.gap + (droppedGap.get(v.venue) ?? 0)) * priceFor(v.venue);
       // Dust is a rounding residual, not an exposure.
       if (Math.abs(gapUsd) < 1) continue;
       const f = funding(v.venue);
@@ -1520,8 +1553,8 @@ export function deriveAsset(
   const latestCardDate = cardDates.length > 0 ? Math.max(...cardDates) : null;
 
   const floatingOf = (long: UnpairedPerp, short: UnpairedPerp, size: number, yu: PendingLeg | null): PerpOnlyPair['floating'] => {
-    const px = unit === 'base' ? group.priceUsd : 1;
     const legOf = (p: UnpairedPerp) => {
+      const px = priceFor(p.venue);
       const row = group.perpOpen.find((l) => l.symbol === p.symbol);
       const open = yu?.side === p.side ? Math.max(0, size - sizeIn(yu, unit)) : size;
       const gap = (row?.unhedged?.gapQty ?? 0) * (unit === 'base' ? 1 : group.priceUsd);

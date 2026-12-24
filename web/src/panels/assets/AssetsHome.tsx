@@ -25,7 +25,7 @@ import {
   useRebate,
   type AssetPrefsPatch,
 } from '../../api/queries';
-import type { AssetGroup, AssetViewPrefs } from '../../api/types';
+import type { AssetViewPrefs } from '../../api/types';
 import { EmptyState } from '../../components/EmptyState';
 import { QueryError } from '../../components/QueryError';
 import { TableSkeleton } from '../../components/Skeleton';
@@ -37,7 +37,7 @@ import { bookKey, useBookId } from '../bookId';
 import { short } from '../HomeControls';
 import { ConnectWalletButton } from '../../components/ConnectWalletButton';
 import { isSameAddress, useActiveWallet, useTrackedAddress } from '../trackedAddress';
-import { assetIsActive, deriveAsset, SECONDS_IN_YEAR, shortMarksOnly } from './assetModel';
+import { assetIsActive, deriveAsset, mergeGold, SECONDS_IN_YEAR, shortMarksOnly, type DisplayAssetGroup } from './assetModel';
 import { clearLegacyPrefs, dropLegacyKeys, legacyExclusionsFor, legSinceParam, readLegacyPrefs } from './assetPrefsStore';
 import { AssetCard, PortfolioBorosLegs } from './AssetCard';
 import { sizesForWholeExclusions } from './excludeLeg';
@@ -127,20 +127,20 @@ export function AssetsHome() {
   );
   const windows = useAssetViewWindows(address, extraSinces, legSince);
 
-  const [windowOn, setWindowOn] = useState<AssetGroup | null>(null);
+  const [windowOn, setWindowOn] = useState<DisplayAssetGroup | null>(null);
   const derived = useMemo(
     () =>
       [
-        ...(data?.assets ?? []),
+        ...mergeGold(data?.assets ?? []),
         ...(data && windowOn && !data.assets.some((g) => g.base === windowOn.base)
-          ? [{ ...windowOn, perpOpen: [], borosOpen: [] }]
+          ? [{ ...windowOn, goldSources: undefined, perpOpen: [], borosOpen: [] }]
           : []),
       ]
         .map((g) => {
-          const stored: number | undefined = prefs.sinceByAsset[g.base];
+          const stored: number | undefined = prefs.sinceByAsset[g.base] ?? (g.goldSources ? prefs.sinceByAsset.XAU : undefined);
           const win = stored !== undefined ? windows.bySince.get(stored) : undefined;
           const windowFailed = stored !== undefined && !win && windows.errorBySince.has(stored);
-          const full = win ? (win.assets.find((a) => a.base === g.base) ?? { ...g, perpClosed: [], borosHistory: [] }) : g;
+          const full = win ? (mergeGold(win.assets).find((a) => a.base === g.base) ?? { ...g, perpClosed: [], borosHistory: [] }) : g;
           // A view-only wallet still sees the connected Gate account's perps:
           // view-only blocks trading and the owner's own figures (the rebate,
           // gated above), never the positions.
@@ -154,6 +154,8 @@ export function AssetsHome() {
             backfilling: meta?.coverage.backfilling === true,
             windowPending: stored !== undefined && !win && !windowFailed,
             derived: deriveAsset(group, exclusions, sinceSec, meta?.nowSec ?? 0, feeRows, rebate),
+            // Retain each original APR clock in the account-wide calculation.
+            separate: group.goldSources?.map((a) => deriveAsset(a, exclusions, sinceSec, meta?.nowSec ?? 0, feeRows, rebate)),
           };
         }),
     [data, windowOn, windows.bySince, windows.errorBySince, exclusions, prefs.sinceByAsset, feeRows, rebate],
@@ -247,9 +249,8 @@ export function AssetsHome() {
   // add PnL to the numerator while contributing zero capital-years, which
   // silently inflates the rate. `roi` is null for those, and for a book that
   // holds only the collateral hedge.
-  const aprAgg = derived.reduce(
-    (s, a) => {
-      const d = a.derived;
+  const aprAgg = derived.flatMap((a) => a.separate ?? [a.derived]).reduce(
+    (s, d) => {
       if (d.clockStartSec === null || !data || d.roi === null) return s;
       return {
         pnl: s.pnl + d.totals.pnlUsd,
@@ -442,10 +443,12 @@ export function AssetsHome() {
               backfilling={backfilling}
               supportedCoins={data.supportedCoins}
               onWindow={(open) => setWindowOn((prev) => (open ? group : prev?.base === group.base ? null : prev))}
-              onChangeSince={(sec) =>
-                save({ sinceByAsset: { [group.base]: sec !== undefined && sec >= 0 ? sec : null } })
-              }
+              onChangeSince={(sec) => {
+                const start = sec !== undefined && sec >= 0 ? sec : null;
+                save({ sinceByAsset: group.goldSources ? { GOLD: start, XAU: start } : { [group.base]: start } });
+              }}
               liquidation={lineFor(group.base)}
+              xauLiquidation={group.goldSources ? lineFor('XAU') : null}
               borosMargin={data.borosMargin ?? null}
               exclusions={exclusions}
               onExclude={(key, value) => save({ exclusions: { [key]: value ?? null } })}
