@@ -1219,6 +1219,8 @@ export interface SymbolRule {
   maxLimitSize: string | null;
   /** Serialized by the backend's SymbolInfo; optional here for fixture brevity. */
   contractSize?: string | null;
+  tag?: string;
+  crossSupported?: boolean;
   state: string;
 }
 

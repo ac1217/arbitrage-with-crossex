@@ -188,7 +188,7 @@ export function PairTicket({
   // still serves the last coin's rows, and those must never be pickable.
   const baseVenues = venues.isPlaceholderData ? [] : (venues.data ?? []).filter((r) => r.base === base);
   const venuesKnown = !!venues.data && !venues.isPlaceholderData;
-  const fixedSym = (venue: string | null) => (venue ? (baseVenues.find((r) => r.exchange === venue)?.symbol ?? null) : null);
+  const fixedSym = (venue: string | null) => (venue ? (baseVenues.find((r) => r.exchange === venue && r.crossSupported !== false)?.symbol ?? null) : null);
   const longSym = fixed ? fixedSym(fixed.longVenue) : longSymState;
   const shortSym = fixed ? fixedSym(fixed.shortVenue) : shortSymState;
   const positions = usePositions();
@@ -260,7 +260,7 @@ export function PairTicket({
     if (!venues.data || venues.isPlaceholderData) return;
     const rules = venues.data.filter((r) => r.base === prefill.base);
     const symFor = (venue: string | null) =>
-      venue ? (rules.find((r) => r.exchange === venue)?.symbol ?? null) : null;
+      venue ? (rules.find((r) => r.exchange === venue && r.crossSupported !== false)?.symbol ?? null) : null;
     setLongSym(symFor(prefill.longVenue));
     setShortSym(symFor(prefill.shortVenue));
     setPrefillDone(prefill.nonce);

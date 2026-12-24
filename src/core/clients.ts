@@ -16,8 +16,11 @@ const HTTP_TIMEOUT_MS = 15_000;
  * unregistered values are ignored server-side. */
 const GATE_CHANNEL_ID = 'boros';
 
-export type TaggedRule = RuleSymbol & { tag?: string };
-RuleSymbol.getAttributeTypeMap().push({ name: 'tag', baseName: 'tag', type: 'string' });
+export type TaggedRule = RuleSymbol & { tag?: string; supportCross?: string };
+RuleSymbol.getAttributeTypeMap().push(
+  { name: 'tag', baseName: 'tag', type: 'string' },
+  { name: 'supportCross', baseName: 'support_cross', type: 'string' },
+);
 
 export interface Clients {
   api: ApiClient;

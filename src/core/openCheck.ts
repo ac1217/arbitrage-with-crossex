@@ -1,8 +1,16 @@
 import { prettyVenue } from '../../web/src/lib/fmt';
 import { estimatedNearMid, NEAR_MID, type NormalizedBook, touchOf } from './estimate/books';
 import { CoreError } from './errors';
-import { parseSymbol } from './numbers';
+import { isXyzSymbol, parseSymbol } from './numbers';
 import { heldQty, type Side } from './orders';
+
+/** Gate can return both a bare alias and a DEX-qualified contract. Only the
+ * latter unambiguously identifies the xyz book. Never block a reduce-only exit. */
+export function canOpenCross(rule: { symbol: string; tag?: string; supportCross?: string; delistTime?: string }): boolean {
+  if (!rule.symbol.startsWith('HYPERLIQUID_FUTURE_')) return true;
+  if (rule.tag !== 'xyz' && !isXyzSymbol(rule.symbol)) return true;
+  return isXyzSymbol(rule.symbol) && rule.tag === 'xyz' && rule.supportCross === 'true' && Number(rule.delistTime ?? 0) === 0;
+}
 
 export interface OpenLeg {
   symbol: string;

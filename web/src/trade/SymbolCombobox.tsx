@@ -69,6 +69,7 @@ export interface CoinOption {
 export function coinOptions(rules: readonly SymbolRule[] | undefined): CoinOption[] {
   const byBase = new Map<string, Set<string>>();
   for (const r of rules ?? []) {
+    if (r.crossSupported === false) continue;
     const base = r.base.toUpperCase();
     const venues = byBase.get(base) ?? new Set<string>();
     venues.add(r.exchange);

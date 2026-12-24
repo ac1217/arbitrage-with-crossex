@@ -69,21 +69,7 @@ export function fieldValue(value: number, sigFigs: number = FIELD_SIG_FIGS): str
   return String(Number(value.toPrecision(sigFigs)));
 }
 
-/** Parse `{EXCHANGE}_{BUSINESS}_{BASE}_{QUOTE}` into parts. */
-export function parseSymbol(symbol: string): {
-  exchange: string;
-  business: string;
-  base: string;
-  quote: string;
-  pair: string; // BASE_QUOTE
-} {
-  const parts = symbol.split('_');
-  const exchange = parts[0] ?? '';
-  const business = parts[1] ?? '';
-  const quote = parts[parts.length - 1] ?? '';
-  const base = parts.slice(2, -1).join('_');
-  return { exchange, business, base, quote, pair: `${base}_${quote}` };
-}
+export { parseSymbol } from './crossExSymbol';
 
 /** Venue key → display casing: "GATE" → "Gate", "HYPERLIQUID" → "Hyperliquid";
  * short keys (≤3 chars, e.g. "OKX") stay upper-case. */

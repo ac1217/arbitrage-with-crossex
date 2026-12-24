@@ -89,7 +89,7 @@ export function SingleTicket({ onExit, onRunning }: { onExit?: () => void; onRun
   useEffect(() => {
     if (!perpPrefill || prefillNonce <= prefillDone || !prefillBase) return;
     if (!prefillVenues.data || prefillVenues.isPlaceholderData) return;
-    const rule = prefillVenues.data.find((r) => r.base === perpPrefill.base && r.exchange === perpPrefill.venue);
+    const rule = prefillVenues.data.find((r) => r.base === perpPrefill.base && r.exchange === perpPrefill.venue && r.crossSupported !== false);
     if (rule) setSymbol(rule.symbol);
     setPrefillDone(prefillNonce);
     // eslint-disable-next-line react-hooks/exhaustive-deps

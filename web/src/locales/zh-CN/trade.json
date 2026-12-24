@@ -64,6 +64,7 @@
     "atMarket": "{{side}} {{venue}} · 市价"
   },
   "symbol": {
+    "noCrossMargin": "不支持全仓",
     "loadingVenues": "正在加载交易所…",
     "pickCoin": "选择币种后显示可用交易所",
     "other": "其他",

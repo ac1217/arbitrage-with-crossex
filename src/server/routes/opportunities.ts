@@ -40,7 +40,7 @@ import {
 } from '../../core/estimate/crossexFeeTiers';
 import type { VenueFeeRow } from '../../core/estimate/fees';
 import { classifyGateError, CoreError } from '../../core/errors';
-import { parseSymbol } from '../../core/numbers';
+import { parseBookSymbol, parseSymbol } from '../../core/numbers';
 import { getPositionLimits } from '../../core/orders';
 import type { PositionLimit } from '../../core/positionLimit';
 import type { AppDeps } from '../app';
@@ -353,7 +353,7 @@ export function opportunitiesRoutes(deps: AppDeps) {
             `fullbook:${symbol}`,
             TTL.book,
             () => {
-              const { exchange, base, quote } = parseSymbol(symbol);
+              const { exchange, base, quote } = parseBookSymbol(symbol);
               return fetchVenueBook(exchange, base, quote);
             },
             { fresh },

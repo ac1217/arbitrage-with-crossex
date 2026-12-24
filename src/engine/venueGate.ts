@@ -9,7 +9,7 @@
 import { CrossexOrderRequest } from 'gate-api';
 import type { Clients } from '../core/clients';
 import { fetchVenueBook } from '../core/estimate/books';
-import { formatRestPrice, parseSymbol } from '../core/numbers';
+import { formatRestPrice, parseBookSymbol } from '../core/numbers';
 import type {
   CancelOutcome,
   CreateOutcome,
@@ -214,7 +214,7 @@ export function gateVenue(getClients: () => Clients): VenuePort {
     async best(contract: string, side: Side, tick: string): Promise<string | null> {
       return cachedPrice(`best:${contract}:${side}:${tick}`, async () => {
         try {
-          const { exchange, base, quote } = parseSymbol(contract);
+          const { exchange, base, quote } = parseBookSymbol(contract);
           const book = await fetchVenueBook(exchange, base, quote);
           const px = Number(side === 'BUY' ? book?.bids?.[0]?.[0] : book?.asks?.[0]?.[0]);
           if (!Number.isFinite(px) || px <= 0) return null;
@@ -228,7 +228,7 @@ export function gateVenue(getClients: () => Clients): VenuePort {
     async touch(contract: string, side: Side, tick: string): Promise<string | null> {
       return cachedPrice(`touch:${contract}:${side}:${tick}`, async () => {
       try {
-        const { exchange, base, quote } = parseSymbol(contract);
+        const { exchange, base, quote } = parseBookSymbol(contract);
         const book = await fetchVenueBook(exchange, base, quote);
         const bid = Number(book?.bids?.[0]?.[0]);
         const ask = Number(book?.asks?.[0]?.[0]);
@@ -261,7 +261,7 @@ export function gateVenue(getClients: () => Clients): VenuePort {
     async refPrice(contract: string): Promise<string | null> {
       return cachedPrice(`ref:${contract}`, async () => {
       try {
-        const { exchange, base, quote } = parseSymbol(contract);
+        const { exchange, base, quote } = parseBookSymbol(contract);
         const book = await fetchVenueBook(exchange, base, quote);
         const bid = book?.bids?.[0]?.[0];
         const ask = book?.asks?.[0]?.[0];

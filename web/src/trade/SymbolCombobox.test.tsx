@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import type { SymbolRule } from '../api/types';
-import { BTC_BINANCE, BTC_HYPERLIQUID, ETH_GATE } from '../test/fixtures';
+import { accountHandler, BTC_BINANCE, BTC_HYPERLIQUID, ETH_GATE } from '../test/fixtures';
 import { env, server } from '../test/server';
 import { optionLabels, waitForOptions } from '../test/picker';
 import { renderWithClient } from '../test/utils';
@@ -96,6 +96,41 @@ const shownCoins = () =>
     .map((o) => o.getAttribute('data-value'));
 
 describe('Other coin search', () => {
+  it('offers the xyz stock only once alongside Gate and does not count a blocked venue', async () => {
+    const gate = rule('GATE', 'AMZN');
+    const xyz = { ...BTC_HYPERLIQUID, symbol: 'HYPERLIQUID_FUTURE_xyz:AMZN_USDC', base: 'AMZN', tag: 'xyz', crossSupported: true };
+    expect(coinOptions([gate, { ...xyz, crossSupported: false }])).toEqual([{ base: 'AMZN', venues: ['GATE'] }]);
+    server.use(
+      accountHandler(),
+      http.get('/api/positions', () => HttpResponse.json(env({ positions: [], exposure: [] }))),
+      http.get('/api/symbols', () => HttpResponse.json(env([gate, xyz, rule('LIGHTER', 'AMZN', 'USDC')]))),
+    );
+    const user = userEvent.setup();
+    renderWithClient(<PairTicket />);
+    await user.type(await openOther(user), 'amzn');
+    expect(shownCoins()).toEqual(['AMZN']);
+    await user.keyboard('{Enter}');
+    await waitForOptions(user, 'Short venue');
+    expect(await optionLabels(user, 'Short venue')).toEqual(['Gate', 'Hyperliquid · USDC', 'Lighter · USDC']);
+  });
+
+  it('disables a stock that does not support cross margin', async () => {
+    const xyz = { ...BTC_HYPERLIQUID, symbol: 'HYPERLIQUID_FUTURE_xyz:MSTR_USDC', base: 'MSTR', tag: 'xyz', crossSupported: false };
+    server.use(
+      accountHandler(),
+      http.get('/api/positions', () => HttpResponse.json(env({ positions: [], exposure: [] }))),
+      http.get('/api/symbols', () => HttpResponse.json(env([rule('GATE', 'MSTR'), rule('BINANCE', 'MSTR'), xyz]))),
+    );
+    const user = userEvent.setup();
+    renderWithClient(<PairTicket />);
+    await user.type(await openOther(user), 'mstr');
+    await user.keyboard('{Enter}');
+    await waitForOptions(user, 'Short venue');
+    await user.click(screen.getByRole('button', { name: 'Short venue' }));
+    const blocked = await screen.findByRole('option', { name: /Hyperliquid.*Cross margin unavailable/ });
+    expect(blocked).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('lists every coin with its venues, drops ratio listings, and filters by name, any case', () => {
     const options = coinOptions(LISTING);
     expect(options.map((o) => o.base)).toEqual(['BTC', 'DOGE', 'ETH', 'SOL', 'WIF']);

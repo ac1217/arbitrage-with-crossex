@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import type { RestEstimate } from '../../core/actions';
 import { fetchVenueBook, touchOf } from '../../core/estimate/books';
 import { CoreError } from '../../core/errors';
-import { parseSymbol } from '../../core/numbers';
+import { normalizeSymbol, parseBookSymbol } from '../../core/numbers';
 import type { AppDeps } from '../app';
 import { TTL } from '../cache';
 
@@ -20,13 +20,13 @@ export interface BookTouch extends RestEstimate {
 export function booksRoutes(deps: AppDeps) {
   return async function plugin(app: FastifyInstance): Promise<void> {
     app.get('/books/:symbol', async (req, reply) => {
-      const symbol = (req.params as { symbol: string }).symbol.toUpperCase();
+      const symbol = normalizeSymbol((req.params as { symbol: string }).symbol);
       const fresh = (req.query as { fresh?: string }).fresh === '1';
       const { value, stale } = await deps.cache.get(
         `books:${symbol}`,
         TTL.book,
         async (): Promise<BookTouch> => {
-          const { exchange, base, quote } = parseSymbol(symbol);
+          const { exchange, base, quote } = parseBookSymbol(symbol);
           const touch = touchOf(await fetchVenueBook(exchange, base, quote));
           if (!touch) throw new CoreError(`no public order book available for ${symbol}`, 'network');
           return { symbol, ...touch };

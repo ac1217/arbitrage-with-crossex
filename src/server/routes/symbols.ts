@@ -1,8 +1,10 @@
+import axios from 'axios';
 import type { FastifyInstance } from 'fastify';
 import type { TaggedRule } from '../../core/clients';
 import { CoreError } from '../../core/errors';
 import { BOOK_VENUES } from '../../core/estimate/books';
-import { isQuoteTwin, parseSymbol } from '../../core/numbers';
+import { canOpenCross } from '../../core/openCheck';
+import { isQuoteTwin, isXyzSymbol, normalizeSymbol, parseBookSymbol, parseSymbol } from '../../core/numbers';
 import type { AppDeps } from '../app';
 import { TTL } from '../cache';
 import { positionLimitFor } from './leverage';
@@ -23,6 +25,7 @@ interface SymbolInfo {
   contractSize: string | null;
   state: string;
   tag: string;
+  crossSupported?: boolean;
 }
 
 interface SymbolsQuery {
@@ -49,10 +52,27 @@ function toInfo(rule: TaggedRule): SymbolInfo {
     contractSize: rule.contractSize,
     state: rule.state,
     tag: rule.tag ?? '',
+    ...(isXyzSymbol(rule.symbol) ? { crossSupported: canOpenCross(rule) } : {}),
   };
 }
 
-const hasReadableBook = (s: SymbolInfo): boolean => BOOK_VENUES.has(s.exchange) && s.tag === '' && s.symbol === s.symbol.toUpperCase();
+// xyz also lists commodities, FX and indices. Match the venue's stock
+// classification rather than guessing from a ticker or maintaining a whitelist.
+async function xyzStocks(): Promise<Set<string>> {
+  const { data } = await axios.post('https://api.hyperliquid.xyz/info', { type: 'perpCategories' }, { timeout: 2500 });
+  const stocks = new Set<string>();
+  for (const row of data) {
+    if (Array.isArray(row) && row[1] === 'stocks' && typeof row[0] === 'string' && row[0].startsWith('xyz:')) {
+      stocks.add(row[0]);
+    }
+  }
+  return stocks;
+}
+
+function hasReadableBook(s: SymbolInfo, stocks: Set<string>): boolean {
+  if (isXyzSymbol(s.symbol)) return s.tag === 'xyz' && stocks.has(parseBookSymbol(s.symbol).base);
+  return BOOK_VENUES.has(s.exchange) && s.tag === '' && s.symbol === s.symbol.toUpperCase();
+}
 
 /** Cached full rule list mapped to SymbolInfo, filtered to live FUTURE perps
  * (minus the excluded USDC twins). Every coin CrossEx lists: the perp tickets
@@ -81,11 +101,15 @@ export function symbolsRoutes(deps: AppDeps) {
       const q = req.query as SymbolsQuery;
       const fresh = q.fresh === '1';
       const { list: live, stale } = await livePerps(deps, fresh);
-      const list = live.filter(hasReadableBook);
+      const stocks = live.some((s) => isXyzSymbol(s.symbol))
+        ? await deps.cache.get('hl:xyz-stocks', TTL.static, xyzStocks, { fresh }).then((r) => r.value, () => new Set<string>())
+        : new Set<string>();
+      const list = live.filter((s) => hasReadableBook(s, stocks));
 
       // Venue counts come from the whole tradable list so ?q= etc. don't skew multiOnly.
       const venuesByBase = new Map<string, Set<string>>();
       for (const s of list) {
+        if (s.crossSupported === false) continue;
         const set = venuesByBase.get(s.base) ?? new Set<string>();
         set.add(s.exchange);
         venuesByBase.set(s.base, set);
@@ -94,7 +118,7 @@ export function symbolsRoutes(deps: AppDeps) {
       let out = list;
       if (q.q) {
         const needle = q.q.toUpperCase();
-        out = out.filter((s) => s.base.includes(needle) || s.symbol.includes(needle));
+        out = out.filter((s) => s.base.includes(needle) || s.symbol.toUpperCase().includes(needle));
       }
       if (q.base) {
         const base = q.base.toUpperCase();
@@ -105,13 +129,13 @@ export function symbolsRoutes(deps: AppDeps) {
         out = out.filter((s) => s.exchange === exchange);
       }
       if (q.multiOnly === '1') {
-        out = out.filter((s) => (venuesByBase.get(s.base)?.size ?? 0) >= 2);
+        out = out.filter((s) => s.crossSupported !== false && (venuesByBase.get(s.base)?.size ?? 0) >= 2);
       }
       return reply.ok(out, { stale });
     });
 
     app.get('/symbols/:symbol', async (req, reply) => {
-      const symbol = (req.params as { symbol: string }).symbol.toUpperCase();
+      const symbol = normalizeSymbol((req.params as { symbol: string }).symbol);
       const fresh = (req.query as { fresh?: string }).fresh === '1';
       const { list, stale } = await livePerps(deps, fresh);
       const info = list.find((s) => s.symbol === symbol);
