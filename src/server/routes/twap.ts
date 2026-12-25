@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { classifyPlain, CoreError, describeError } from '../../core/errors';
-import { parseSymbol } from '../../core/numbers';
+import { pairBase } from '../../core/numbers';
 import type { TwapInput, TwapPlan } from '../../core/twap';
 import type { DealRequest } from '../../engine/create';
 import { fx, FX_ZERO } from '../../engine/fx';
@@ -213,7 +213,7 @@ function twapServiceOf(deps: AppDeps): TwapService {
     const job = newTwapJob(
       {
         userId,
-        deal: { ...template, totalQty: qty, coin: parseSymbol(a.symbol).base, rules: planned.rules },
+        deal: { ...template, totalQty: qty, coin: pairBase(a.symbol), rules: planned.rules },
         plan,
         makerLeg,
         repegBehindBp,

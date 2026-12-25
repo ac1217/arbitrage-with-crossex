@@ -76,17 +76,17 @@ const gateAmzn = row('GATE_FUTURE_AMZN_USDT', 'GATE');
 const alias = { ...amzn, symbol: 'HYPERLIQUID_FUTURE_AMZN_USDC' };
 const hl = () => nock('https://api.hyperliquid.xyz');
 
-describe('Hyperliquid xyz stocks', () => {
+describe('Hyperliquid xyz contracts', () => {
   let app: FastifyInstance;
   afterEach(async () => { await app?.close(); });
 
-  it('groups by ticker, excludes aliases and non-stock markets, and excludes unhedgeable pairs from multiOnly', async () => {
+  it('groups by ticker, excludes aliases and unrelated commodities, and excludes unhedgeable pairs from multiOnly', async () => {
     app = makeTestApp();
     mockGateGet('/rule/symbols', { body: [
-      gateAmzn, alias, amzn, xyz('GOOGL'), xyz('GOLD'), xyz('MSTR', 'false'), row('GATE_FUTURE_MSTR_USDT', 'GATE'),
+      gateAmzn, alias, amzn, xyz('GOOGL'), xyz('SILVER'), xyz('MSTR', 'false'), row('GATE_FUTURE_MSTR_USDT', 'GATE'),
     ] });
     hl().post('/info', { type: 'perpCategories' }).reply(200, [
-      ['xyz:AMZN', 'stocks'], ['xyz:GOOGL', 'stocks'], ['xyz:GOLD', 'commodities'], ['xyz:MSTR', 'stocks'],
+      ['xyz:AMZN', 'stocks'], ['xyz:GOOGL', 'stocks'], ['xyz:SILVER', 'commodities'], ['xyz:MSTR', 'stocks'],
     ]);
     const get = async (query: string) => (await app.inject({ method: 'GET', url: '/api/symbols' + query, headers: HOST })).json().data;
     expect(await get('?base=AMZN')).toMatchObject([
@@ -122,31 +122,49 @@ describe('Hyperliquid xyz stocks', () => {
     expect(res.json().data).toMatchObject([{ symbol: gateAmzn.symbol }]);
   });
 
-  it('reads xyz:AMZN for the touch and deep books, matches Gate sizing and preserves the qualified order contract', async () => {
+  it('lists only the qualified gold contract under XAU, even if stock classification is unavailable', async () => {
+    app = makeTestApp();
+    const xau = row('GATE_FUTURE_XAU_USDT', 'GATE');
+    const gold = xyz('GOLD');
+    mockGateGet('/rule/symbols', { body: [
+      xau, gold, { ...gold, symbol: 'HYPERLIQUID_FUTURE_GOLD_USDC' }, xyz('SILVER'), amzn,
+    ] });
+    hl().post('/info', { type: 'perpCategories' }).reply(503);
+    const res = await app.inject({ method: 'GET', url: '/api/symbols?base=XAU&multiOnly=1', headers: HOST });
+    expect(res.json().data).toMatchObject([
+      { symbol: xau.symbol, base: 'XAU' }, { symbol: gold.symbol, base: 'XAU', crossSupported: true },
+    ]);
+  });
+
+  it.each([['AMZN', 'AMZN'], ['XAU', 'GOLD']])('pairs Gate %s with xyz:%s, keeping native books and contracts', async (base, ticker) => {
+    const gateLeg = row(`GATE_FUTURE_${base}_USDT`, 'GATE');
+    const hlLeg = xyz(ticker);
+    const bookCoin = `xyz:${ticker}`;
     app = makeTestApp();
     const modes: number[] = [];
     hl().persist().post('/info', (body) => {
-      if (body.type !== 'l2Book' || body.coin !== 'xyz:AMZN') return false;
+      if (body.type !== 'l2Book' || body.coin !== bookCoin) return false;
       modes.push(body.nSigFigs ?? 0);
       return true;
-    }).reply(200, { coin: 'xyz:AMZN', levels: [[{ px: '269.99', sz: '100' }], [{ px: '270.01', sz: '100' }]] });
-    const touch = await app.inject({ method: 'GET', url: '/api/books/' + encodeURIComponent(amzn.symbol), headers: HOST });
-    expect(touch.json().data).toMatchObject({ symbol: amzn.symbol, mid: 270 });
-    gate().get('/api/v4/futures/usdt/contracts/AMZN_USDT').reply(200, { quanto_multiplier: '0.01', order_price_round: '0.01' });
+    }).reply(200, { coin: bookCoin, levels: [[{ px: '269.99', sz: '100' }], [{ px: '270.01', sz: '100' }]] });
+    const touch = await app.inject({ method: 'GET', url: '/api/books/' + encodeURIComponent(hlLeg.symbol), headers: HOST });
+    expect(touch.json().data).toMatchObject({ symbol: hlLeg.symbol, mid: 270 });
+    gate().get(`/api/v4/futures/usdt/contracts/${base}_USDT`).reply(200, { quanto_multiplier: '0.01', order_price_round: '0.01' });
     gate().persist().get('/api/v4/futures/usdt/order_book').query(true).reply(200, {
       bids: [{ p: '269.99', s: 10000 }], asks: [{ p: '270.01', s: 10000 }],
     });
     mockGateGet('/fee', { fixture: 'fee.json' });
-    mockGateGet('/rule/symbols', { query: { symbols: gateAmzn.symbol + ',' + amzn.symbol }, body: [gateAmzn, amzn], times: 2 });
-    const a = { symbol: gateAmzn.symbol, side: 'BUY' } as const;
-    const b = { symbol: amzn.symbol, side: 'SELL' } as const;
-    const actions = [a, b].map((leg) => ({ ...leg, kind: 'open-market', notional: '271', pairGroupId: 'amzn' }));
+    mockGateGet('/rule/symbols', { query: { symbols: gateLeg.symbol + ',' + hlLeg.symbol }, body: [gateLeg, hlLeg], times: 2 });
+    const a = { symbol: gateLeg.symbol, side: 'BUY' } as const;
+    const b = { symbol: hlLeg.symbol, side: 'SELL' } as const;
+    const actions = [a, b].map((leg) => ({ ...leg, kind: 'open-market', notional: '271', pairGroupId: base }));
     const res = await app.inject({ method: 'POST', url: '/api/preview', headers: HOST, payload: { actions } });
     expect(res.json().data.previews).toMatchObject([
       { ...a, violations: [], fillEstimate: { avgPrice: 270.01 } },
       { ...b, violations: [], fillEstimate: { avgPrice: 269.99 } },
     ]);
     expect(res.json().data.previews.map((p: { qty: string }) => Number(p.qty))).toEqual([1, 1]);
+    expect(res.json().data.makerLeg).toBeTruthy();
     expect(modes.sort()).toEqual([0, 0, 3, 4]);
 
     const clients = makeClients({ key: TEST_KEY, secret: TEST_SECRET });
@@ -154,12 +172,12 @@ describe('Hyperliquid xyz stocks', () => {
     const deal = await resolveDeal(clients, {
       id: 'xyz-test', execution: 'taker', a, b, qty: '1', leverage: { a: 5, b: 5 },
     }, 0, { refPriceA: '270', preflight: { getReferencePrice: async () => 270 } });
-    expect(deal.b?.contract).toBe(amzn.symbol);
+    expect(deal.b?.contract).toBe(hlLeg.symbol);
   });
 
   it('refuses opens with an alias, unavailable or unknown cross support, but keeps reduce-only exits', async () => {
     const clients = makeClients({ key: TEST_KEY, secret: TEST_SECRET });
-    for (const rule of [alias, xyz('MSTR', 'false'), xyz('GOOGL', '')]) {
+    for (const rule of [alias, xyz('GOLD', 'false'), xyz('MSTR', 'false'), xyz('GOOGL', '')]) {
       mockGateGet('/rule/symbols', { body: [rule] });
       await expect(resolveDeal(clients, {
         id: 'xyz-test', execution: 'taker', a: { symbol: rule.symbol, side: 'BUY' }, qty: '1',

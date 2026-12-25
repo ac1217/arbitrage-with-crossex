@@ -96,19 +96,19 @@ const shownCoins = () =>
     .map((o) => o.getAttribute('data-value'));
 
 describe('Other coin search', () => {
-  it('offers the xyz stock only once alongside Gate and does not count a blocked venue', async () => {
-    const gate = rule('GATE', 'AMZN');
-    const xyz = { ...BTC_HYPERLIQUID, symbol: 'HYPERLIQUID_FUTURE_xyz:AMZN_USDC', base: 'AMZN', tag: 'xyz', crossSupported: true };
-    expect(coinOptions([gate, { ...xyz, crossSupported: false }])).toEqual([{ base: 'AMZN', venues: ['GATE'] }]);
+  it.each([['AMZN', 'AMZN'], ['XAU', 'GOLD']])('offers %s once with Gate and xyz:%s, excluding blocked venues', async (base, ticker) => {
+    const gate = rule('GATE', base);
+    const xyz = { ...BTC_HYPERLIQUID, symbol: `HYPERLIQUID_FUTURE_xyz:${ticker}_USDC`, base, tag: 'xyz', crossSupported: true };
+    expect(coinOptions([gate, { ...xyz, crossSupported: false }])).toEqual([{ base, venues: ['GATE'] }]);
     server.use(
       accountHandler(),
       http.get('/api/positions', () => HttpResponse.json(env({ positions: [], exposure: [] }))),
-      http.get('/api/symbols', () => HttpResponse.json(env([gate, xyz, rule('LIGHTER', 'AMZN', 'USDC')]))),
+      http.get('/api/symbols', () => HttpResponse.json(env([gate, xyz, rule('LIGHTER', base, 'USDC')]))),
     );
     const user = userEvent.setup();
     renderWithClient(<PairTicket />);
-    await user.type(await openOther(user), 'amzn');
-    expect(shownCoins()).toEqual(['AMZN']);
+    await user.type(await openOther(user), base.toLowerCase());
+    expect(shownCoins()).toEqual([base]);
     await user.keyboard('{Enter}');
     await waitForOptions(user, 'Short venue');
     expect(await optionLabels(user, 'Short venue')).toEqual(['Gate', 'Hyperliquid · USDC', 'Lighter · USDC']);

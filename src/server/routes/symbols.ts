@@ -4,7 +4,7 @@ import type { TaggedRule } from '../../core/clients';
 import { CoreError } from '../../core/errors';
 import { BOOK_VENUES } from '../../core/estimate/books';
 import { canOpenCross } from '../../core/openCheck';
-import { isQuoteTwin, isXyzSymbol, normalizeSymbol, parseBookSymbol, parseSymbol } from '../../core/numbers';
+import { isQuoteTwin, isXyzSymbol, normalizeSymbol, pairBase, parseBookSymbol, parseSymbol, XYZ_GOLD } from '../../core/numbers';
 import type { AppDeps } from '../app';
 import { TTL } from '../cache';
 import { positionLimitFor } from './leverage';
@@ -69,8 +69,13 @@ async function xyzStocks(): Promise<Set<string>> {
   return stocks;
 }
 
+// Keep livePerps native for Boros risk checks. Only the ticket groups xyz:GOLD under XAU.
+function ticketInfo(s: SymbolInfo): SymbolInfo {
+  return s.symbol === XYZ_GOLD ? { ...s, base: pairBase(s.symbol) } : s;
+}
+
 function hasReadableBook(s: SymbolInfo, stocks: Set<string>): boolean {
-  if (isXyzSymbol(s.symbol)) return s.tag === 'xyz' && stocks.has(parseBookSymbol(s.symbol).base);
+  if (isXyzSymbol(s.symbol)) return s.tag === 'xyz' && (s.symbol === XYZ_GOLD || stocks.has(parseBookSymbol(s.symbol).base));
   return BOOK_VENUES.has(s.exchange) && s.tag === '' && s.symbol === s.symbol.toUpperCase();
 }
 
@@ -104,7 +109,7 @@ export function symbolsRoutes(deps: AppDeps) {
       const stocks = live.some((s) => isXyzSymbol(s.symbol))
         ? await deps.cache.get('hl:xyz-stocks', TTL.static, xyzStocks, { fresh }).then((r) => r.value, () => new Set<string>())
         : new Set<string>();
-      const list = live.filter((s) => hasReadableBook(s, stocks));
+      const list = live.filter((s) => hasReadableBook(s, stocks)).map(ticketInfo);
 
       // Venue counts come from the whole tradable list so ?q= etc. don't skew multiOnly.
       const venuesByBase = new Map<string, Set<string>>();
@@ -144,7 +149,7 @@ export function symbolsRoutes(deps: AppDeps) {
         if (err instanceof CoreError && err.category === 'leverage') return null;
         throw err;
       });
-      return reply.ok({ ...info, leverageMax: limit?.leverage ?? 0, positionMaxUsd: limit?.maxUsd ?? 0 }, { stale });
+      return reply.ok({ ...ticketInfo(info), leverageMax: limit?.leverage ?? 0, positionMaxUsd: limit?.maxUsd ?? 0 }, { stale });
     });
   };
 }

@@ -25,6 +25,13 @@ export function parseBookSymbol(symbol: string): {
 // Keep the namespace in the exposure key even when no market data is available.
 const XYZ_TICKER_COLLISIONS = new Set(['BB', 'CVX', 'QNT', 'STX']);
 
+export const XYZ_GOLD = 'HYPERLIQUID_FUTURE_xyz:GOLD_USDC';
+
+/** Ticket matching only. Books, position ledgers and order IDs keep the native symbol. */
+export function pairBase(symbol: string): string {
+  return symbol === XYZ_GOLD ? 'XAU' : parseSymbol(symbol).base;
+}
+
 /** Display and pair by ticker. The venue book always needs the full native base. */
 export function parseSymbol(symbol: string): ReturnType<typeof parseBookSymbol> {
   const parts = parseBookSymbol(symbol);

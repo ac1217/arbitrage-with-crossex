@@ -11,7 +11,7 @@
 import type { Symbol as RuleSymbol } from 'gate-api';
 import type { Clients } from './clients';
 import { symbolBook, touchOf } from './estimate/books';
-import { DEFAULT_STEP, formatLimitPrice, formatRestPrice, normalizeSymbol, parseSymbol, roundToStep } from './numbers';
+import { DEFAULT_STEP, formatLimitPrice, formatRestPrice, normalizeSymbol, pairBase, parseSymbol, roundToStep } from './numbers';
 import {
   direction,
   getPositionLimits,
@@ -638,7 +638,7 @@ function applyPairGroupChecks(resolved: ResolvedAction[]): void {
       flag('pair-legs-invalid', `pair group ${id} mixes open and close legs`);
       continue;
     }
-    if (parseSymbol(a.symbol).base !== parseSymbol(b.symbol).base) {
+    if (pairBase(a.symbol) !== pairBase(b.symbol)) {
       flag('pair-base-mismatch', `pair group ${id} legs are different coins (${a.symbol} vs ${b.symbol})`);
     }
     if (bothOpens) {
@@ -681,7 +681,7 @@ function applyPairGroupChecks(resolved: ResolvedAction[]): void {
     for (let j = i + 1; j < opens.length; j++) {
       const a = opens[i];
       const b = opens[j];
-      if (parseSymbol(a.symbol).base === parseSymbol(b.symbol).base && a.side !== b.side) {
+      if (pairBase(a.symbol) === pairBase(b.symbol) && a.side !== b.side) {
         const note = `looks like a delta-neutral pair with action #${b.index + 1} — link them (pairGroupId) to arm the unhedged guard`;
         a.warnings.push(note);
         b.warnings.push(`looks like a delta-neutral pair with action #${a.index + 1} — link them (pairGroupId) to arm the unhedged guard`);

@@ -12,6 +12,7 @@ import { ListPicker } from '../components/ListPicker';
 import { SwapButton } from '../components/SwapButton';
 import { SpreadIcon, VenueIcon } from '../components/AssetIcon';
 import { SignedNumber } from '../components/SignedNumber';
+import { pairBase } from '../lib/crossExSymbol';
 import { bpsOf, fmtAge, fmtPct, fmtPctTrim, fmtUsd, groupedExact, padTwo, parseSymbol, prettyVenue, qtyGrouped, sigGrouped } from '../lib/fmt';
 import { useNow } from '../lib/useNow';
 import { type CostLeg, type CostParts, estFeeOf, legNotional, PreviewFallback, SlippageBadge, ViolationList } from './previewBits';
@@ -1140,7 +1141,7 @@ export function PairEstimate({
   const sharedQty = legLong?.qty || legShort?.qty || '';
   const rounded = typedQty !== null && Number(typedQty) !== Number(sharedQty);
   const showQty = sharedQty !== '' && (typedQty === null || rounded);
-  const base = legLong ? parseSymbol(legLong.symbol).base : legShort ? parseSymbol(legShort.symbol).base : '';
+  const base = legLong ? pairBase(legLong.symbol) : legShort ? pairBase(legShort.symbol) : '';
   const binding = useMemo(() => {
     if (!legLong?.rule || !legShort?.rule) return null;
     const ll = Number(legLong.rule.lotSize);

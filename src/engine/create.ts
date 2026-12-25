@@ -11,7 +11,7 @@ import type { Symbol as RuleSymbol } from 'gate-api';
 import type { Clients } from '../core/clients';
 import { CoreError } from '../core/errors';
 import { canOpenCross } from '../core/openCheck';
-import { formatRestPrice, normalizeSymbol, parseSymbol } from '../core/numbers';
+import { formatRestPrice, normalizeSymbol, pairBase } from '../core/numbers';
 import { preflightMargin, type PreflightDeps } from '../core/preflight';
 import { fx, fxFloorToStep, fxStr } from './fx';
 import type { LegSpec, PairRow, Side } from './types';
@@ -146,7 +146,7 @@ export async function resolveDeal(
     if (aRule.symbol === bRule.symbol && !isCloseAndReopen) {
       throw new CoreError('Deal legs must be different contracts (a same-contract pair would net to nothing but fees)');
     }
-    if (parseSymbol(aRule.symbol).base !== parseSymbol(bRule.symbol).base) {
+    if (pairBase(aRule.symbol) !== pairBase(bRule.symbol)) {
       throw new CoreError(`Deal legs are different coins (${aRule.symbol} vs ${bRule.symbol})`);
     }
     // Delta sign is a function of SIDE alone — BUY adds exposure, SELL removes

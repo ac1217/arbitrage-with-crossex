@@ -190,7 +190,7 @@ export function sigFigsDirectional(n: number, sig: number, dir: 'down' | 'up'): 
   return m / p;
 }
 
-export { isXyzSymbol, normalizeSymbol, parseBookSymbol, parseSymbol } from '../../web/src/lib/crossExSymbol';
+export { isXyzSymbol, normalizeSymbol, pairBase, parseBookSymbol, parseSymbol, XYZ_GOLD } from '../../web/src/lib/crossExSymbol';
 
 const EXCLUDED_QUOTE_TWINS: Record<string, string> = {
   BINANCE: 'USDC',

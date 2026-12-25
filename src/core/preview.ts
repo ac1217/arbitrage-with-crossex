@@ -8,7 +8,7 @@ import { depthOf, type NormalizedBook, symbolBook, touchOf, visibleNearMid } fro
 import { estimateFill, makerInputOf } from './estimate/fill';
 import { estimateFees, resolveFeeRates, type VenueFeeRow } from './estimate/fees';
 import { pickMakerLeg, type MakerLegPick } from './estimate/makerLeg';
-import { DEFAULT_STEP, parseSymbol } from './numbers';
+import { DEFAULT_STEP, pairBase, parseSymbol } from './numbers';
 import { marketableClosePrice } from './orders';
 import { impactOf, pairTwapDefaultOf, type TwapDefault } from './rebalance/slices';
 import { planSlices, type TwapInput, type TwapLegRule, type TwapPlan, type TwapRefusal } from './twap';
@@ -159,10 +159,10 @@ function decimalOf(raw: string | undefined): string | null {
 }
 
 export function twapRuleOf(row: TwapRuleRow, symbol: string): TwapLegRule {
-  const { exchange, base } = parseSymbol(symbol);
+  const { exchange } = parseSymbol(symbol);
   return {
     venue: exchange,
-    coin: base,
+    coin: pairBase(symbol),
     lot: decimalOf(row.lotSize) ?? '0',
     minSize: decimalOf(row.minSize) ?? '0',
     minNotional: decimalOf(row.minNotional) ?? '0',
@@ -217,7 +217,7 @@ export async function previewTwap(
 ): Promise<TwapPreview> {
   const none: TwapPreview = { makerLeg: null, priceImpact: null, twap: null, twapDefault: null };
   if (previews.length === 0 || previews.length > 2) return none;
-  const coins = new Set(previews.map((preview) => parseSymbol(preview.symbol).base));
+  const coins = new Set(previews.map((preview) => pairBase(preview.symbol)));
   const isPair = previews.length === 2;
   if (coins.size > 1 || (isPair && previews[0].side === previews[1].side)) return none;
   const legs = await Promise.all(
